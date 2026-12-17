@@ -15,6 +15,9 @@ For freshers and early-career engineers (0–2 years experience, B.Tech CSE grad
 - **Zero Clutter, One-Click Contacts**: Every company has its clickable website, career portal, company LinkedIn, a numbered clickable list of HR LinkedIn profiles in one cell, and verified recruitment emails.
 - **Strict Quality & Anti-Duplicate Gates**: Never guesses emails, excludes former employees, blocks fake/parked domains, and prevents duplicate company entries.
 
+> **Want to set this up on your own Google Sheet?**  
+> Open **[SETUP_GUIDE.md](SETUP_GUIDE.md)** for complete step-by-step instructions—including a **ready-to-paste Antigravity AI prompt** for automated setup and a manual guide for deploying without AI.
+
 ---
 
 ## How It Works (12-Agent Architecture)
