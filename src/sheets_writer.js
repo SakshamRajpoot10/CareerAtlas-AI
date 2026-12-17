@@ -75,10 +75,31 @@ var SheetsWriter = (function () {
     var ss = SpreadsheetApp.openById(_cfg().SPREADSHEET_ID);
     var sheet = ss.getSheetByName(_cfg().PRIMARY_SHEET_NAME);
     var lastRow = sheet.getLastRow();
-    if (lastRow < 1) return { ok: true, rows: 0 };
-    applyTableTheme(sheet, Math.max(0, lastRow - 1));
-    _log().info('SheetsWriter', 'Applied boxed table theme', { rows: lastRow - 1 });
-    return { ok: true, rows: lastRow - 1 };
+    if (lastRow < 2) return { ok: true, rows: 0 };
+
+    // Re-index Column A (Serial number) sequentially for all non-empty company rows
+    var vals = sheet.getRange(2, 1, lastRow - 1, 2).getValues();
+    var lastNonEmptyRow = 1;
+    var serialUpdates = [];
+    var count = 0;
+    for (var i = 0; i < vals.length; i++) {
+      var comp = String(vals[i][1] || '').trim();
+      if (comp) {
+        count++;
+        serialUpdates.push([count]);
+        lastNonEmptyRow = i + 2;
+      } else {
+        serialUpdates.push(['']);
+      }
+    }
+    if (serialUpdates.length > 0) {
+      sheet.getRange(2, 1, serialUpdates.length, 1).setValues(serialUpdates);
+    }
+
+    var dataRows = Math.max(0, lastNonEmptyRow - 1);
+    applyTableTheme(sheet, dataRows);
+    _log().info('SheetsWriter', 'Applied boxed table theme and re-indexed Serial numbers', { rows: dataRows });
+    return { ok: true, rows: dataRows };
   }
 
   function isPlaceholderStatus(val) {
@@ -348,8 +369,22 @@ var SheetsWriter = (function () {
     var headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
     var hMap = buildHeaderMap(headers);
 
-    var nextRow = sheet.getLastRow() + 1;
-    var serial = nextRow - 1;
+    var lastRow = sheet.getLastRow();
+    var nextRow = 2;
+    var serial = 1;
+    if (lastRow >= 2) {
+      var compColVals = sheet.getRange(2, hMap['Company name'] + 1, lastRow - 1, 1).getValues();
+      var nonEmptyCount = 0;
+      var lastDataRow = 1;
+      for (var idx = 0; idx < compColVals.length; idx++) {
+        if (String(compColVals[idx][0] || '').trim()) {
+          nonEmptyCount++;
+          lastDataRow = idx + 2;
+        }
+      }
+      nextRow = lastDataRow + 1;
+      serial = nonEmptyCount + 1;
+    }
     var recruiters = record.recruiters || [];
 
     var rowRts = new Array(lastCol);

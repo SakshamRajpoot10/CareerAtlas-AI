@@ -29,7 +29,7 @@ var EmailResearch = (function () {
           sourceUrl: officialWebsite,
           skipDns: true
         });
-        if (check.valid && /^(careers|jobs|hiring|talent|recruit|recruitment|hr|campus|internships?)@/i.test(e)) {
+        if (check.valid && /^(careers|jobs|hiring|talent|recruit|recruitment|hr|campus|internships?|people|apply)@/i.test(e)) {
           companyEmails.push(e);
         }
       }

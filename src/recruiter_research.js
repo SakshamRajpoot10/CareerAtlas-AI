@@ -7,7 +7,7 @@ var RecruiterResearch = (function () {
   function _dedup() { return typeof Deduplication !== 'undefined' ? Deduplication : require('./deduplication'); }
 
   function findRecruiters(companyName) {
-    var query = 'site:linkedin.com/in "' + companyName + '" ("Technical Recruiter" OR "Talent Acquisition" OR "Campus Recruiter" OR "HR Recruiter" OR "University Recruiter") India';
+    var query = 'site:linkedin.com/in "' + companyName + '" ("Technical Recruiter" OR "Talent Acquisition" OR "Recruiter" OR "HR" OR "Human Resources") India';
     var searchRes = _net().tavilySearch(query, 8);
     if (!searchRes.ok || searchRes.results.length === 0) {
       return [];
