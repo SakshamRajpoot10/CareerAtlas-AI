@@ -61,7 +61,7 @@ The live database uses a clean, boxed **7-column (`A–G`)** table with frozen `
 |---|---|
 | **Cloud Runtime** | Google Apps Script (V8), `PropertiesService`, `LockService`, `ScriptApp` triggers |
 | **Database & Backup** | Google Sheets (`SpreadsheetApp` + Sheets API v4), Google Drive (`DriveApp` private JSON backups) |
-| **AI & Search** | Google Gemini API (`gemini-2.5-flash` structured JSON), Tavily Search API |
+| **AI & Search** | Google Gemini API (`gemini-flash-lite-latest` structured JSON), Tavily Search API |
 | **Verification & ATS** | Google DNS-over-HTTPS (`dns.google/resolve`), Greenhouse/Lever/Ashby/SmartRecruiters APIs, YC OSS India API |
 | **Testing & DevOps** | Node.js `v24.15.0` (`node --test`), `@google/clasp`, Git, Python 3.14 |
 

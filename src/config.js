@@ -60,7 +60,7 @@ var Config = (function () {
   var DEFAULTS = {
     BATCH_SIZE: 3,
     MAX_EXECUTION_MS: 270000, // 4.5 minutes (safe margin under 6-min Apps Script limit)
-    GEMINI_MODEL: 'gemini-2.5-flash',
+    GEMINI_MODEL: 'gemini-flash-lite-latest',
     GEMINI_RPD_LIMIT: 200,
     GEMINI_RPM_LIMIT: 10,
     TAVILY_MONTHLY_LIMIT: 900, // safe margin under 1000 free credits/month

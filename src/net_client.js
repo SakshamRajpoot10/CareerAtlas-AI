@@ -94,8 +94,8 @@ var NetClient = (function () {
     }
 
     var model = _cfg().getProp('GEMINI_MODEL', _cfg().DEFAULTS.GEMINI_MODEL);
-    var endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' +
-      encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(apiKey);
+    var modelsToTry = [model];
+    if (model !== 'gemini-flash-latest') modelsToTry.push('gemini-flash-latest');
 
     var body = {
       contents: [{ parts: [{ text: promptText }] }],
@@ -105,19 +105,26 @@ var NetClient = (function () {
       }
     };
 
-    var res = _quota().withBackoff(function () {
-      var resp = UrlFetchApp.fetch(endpoint, {
-        method: 'post',
-        contentType: 'application/json',
-        payload: JSON.stringify(body),
-        muteHttpExceptions: true
-      });
-      var code = resp.getResponseCode();
-      if (code === 429) {
-        _quota().disableTemporarily('gemini', 300000, 'Gemini HTTP 429');
-      }
-      return { ok: code >= 200 && code < 300, status: code, body: resp.getContentText() };
-    }, 2);
+    var res = { ok: false, status: 0, body: '' };
+    for (var m = 0; m < modelsToTry.length; m++) {
+      var endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' +
+        encodeURIComponent(modelsToTry[m]) + ':generateContent';
+      res = _quota().withBackoff(function () {
+        var resp = UrlFetchApp.fetch(endpoint, {
+          method: 'post',
+          headers: { 'x-goog-api-key': apiKey },
+          contentType: 'application/json',
+          payload: JSON.stringify(body),
+          muteHttpExceptions: true
+        });
+        var code = resp.getResponseCode();
+        if (code === 429) {
+          _quota().disableTemporarily('gemini', 300000, 'Gemini HTTP 429');
+        }
+        return { ok: code >= 200 && code < 300, status: code, body: resp.getContentText() };
+      }, 2);
+      if (res.ok) break;
+    }
 
     if (!res.ok) {
       _log().warn('NetClient', 'Gemini API error', { status: res.status });

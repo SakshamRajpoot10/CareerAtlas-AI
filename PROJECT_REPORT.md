@@ -53,7 +53,7 @@ We built **19 modular JavaScript files** implementing 12 specialized agents coor
 - **Cloud Platform**: Google Apps Script (`1dpBM9nCapqnzvvLFG962WPTixwHW9sUH16fEwx52AUxKSHS7SNp93m-W`), Google Sheets API v4, Google Drive (`DriveApp`), Google Apps Script `PropertiesService`, `LockService`, `ScriptApp` time-driven triggers (`Asia/Kolkata`).
 - **External APIs**:
   - **Tavily Search API** (authorized web search, free tier: 1,000 credits/month, capped at 900 in code).
-  - **Google Gemini API** (`gemini-2.5-flash` endpoint for structured JSON extraction).
+  - **Google Gemini API** (`gemini-flash-lite-latest` endpoint for structured JSON extraction).
   - **Google DNS-over-HTTPS (`dns.google/resolve`)** for MX record verification.
   - **Public ATS & Directory APIs** (Greenhouse, Lever, Ashby, SmartRecruiters, YC OSS India JSON).
 - **Engineering & DevOps Tools**: `@google/clasp` (Apps Script CLI deployment), Node.js `v24.15.0` (`node --test` built-in test runner), `gdrive` CLI (initial read-only spreadsheet export), Git, Chrome DevTools browser automation for Apps Script setup and verification.
