@@ -1,0 +1,9 @@
+node_modules/**
+tests/**
+docs/**
+directives/**
+*.md
+package*.json
+.git/**
+.clasprc.json
+.clasp.json

@@ -1,0 +1,9 @@
+node_modules/
+.clasprc.json
+.clasp.json
+.env
+*.local.json
+backups/
+coverage/
+.DS_Store
+Thumbs.db
