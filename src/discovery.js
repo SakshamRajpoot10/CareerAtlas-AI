@@ -97,7 +97,7 @@ var DiscoveryAgent = (function () {
             var rawTitle = String(sr.title || '').split(/[-|–:|]/)[0]
               .replace(/\b(jobs|careers|hiring|india|bengaluru|hyderabad|pune|202\d)\b/gi, '')
               .replace(/\s+/g, ' ').trim();
-            var isGenericJobOrListTitle = /\b(engineer|developer|intern|analyst|manager|recruiter|jobs?|careers?|openings?|vacancies|hiring|apply|salary|top\s+\d+|best\s+)\b/i.test(rawTitle);
+            var isGenericJobOrListTitle = /\b(engineer|developer|intern|analyst|manager|director|lead|recruiter|jobs?|careers?|openings?|vacancies|hiring|apply|salary|views?|comments?|fintech\s+in|top\s+\d+|best\s+)\b/i.test(rawTitle) || /^\d/.test(rawTitle);
             if (rawTitle && !isGenericJobOrListTitle && rawTitle.length >= 2 && rawTitle.length <= 40) {
               candidates.push({
                 company_name: rawTitle,
