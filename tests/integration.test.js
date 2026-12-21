@@ -68,3 +68,25 @@ test('Discovery cursor prioritizes Bengaluru and rotates industries/cities; queu
   const q = QueueManager.loadQueue();
   assert.equal(q.deadLetter.some((t) => t.id === taskId), true);
 });
+
+test('Queue recovers stale RESEARCHING tasks and compacts finished entries', () => {
+  QueueManager.enqueueCandidates([{ company_name: 'StaleTestCo', source_urls: ['https://example.com'] }]);
+  const q = QueueManager.loadQueue();
+  const staleTask = q.tasks.find((t) => t.company_name === 'StaleTestCo');
+  assert.ok(staleTask);
+  staleTask.state = Config.TASK_STATES.RESEARCHING;
+  staleTask.updated_at = new Date(Date.now() - 30 * 60 * 1000).toISOString();
+  QueueManager.saveQueue(q);
+
+  const recovered = QueueManager.recoverStaleTasks(15 * 60 * 1000);
+  assert.equal(recovered >= 1, true);
+  const qAfter = QueueManager.loadQueue();
+  const recoveredTask = qAfter.tasks.find((t) => t.company_name === 'StaleTestCo');
+  assert.equal(recoveredTask.state, Config.TASK_STATES.RETRY_PENDING);
+
+  // Mark WRITTEN and compact
+  QueueManager.updateTaskState(staleTask.id, Config.TASK_STATES.WRITTEN);
+  const removed = QueueManager.compactQueue();
+  assert.equal(removed >= 1, true);
+  assert.equal(QueueManager.isSeen('StaleTestCo'), true);
+});

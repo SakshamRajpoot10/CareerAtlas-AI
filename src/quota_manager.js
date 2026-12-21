@@ -23,12 +23,31 @@ var QuotaManager = (function () {
     _cfg().setProp('QUOTA_STATE_JSON', json);
   }
 
+  function _istNow() {
+    // Asia/Kolkata is UTC+05:30 with no DST
+    return new Date(Date.now() + 330 * 60 * 1000);
+  }
+
   function _todayKey() {
-    return new Date().toISOString().slice(0, 10);
+    return _istNow().toISOString().slice(0, 10);
   }
 
   function _monthKey() {
-    return new Date().toISOString().slice(0, 7);
+    return _istNow().toISOString().slice(0, 7);
+  }
+
+  function _daysInCurrentMonth() {
+    var d = _istNow();
+    return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+  }
+
+  function _getTavilyDailyLimit() {
+    var monthly = _cfg().getIntProp('TAVILY_MONTHLY_LIMIT', _cfg().DEFAULTS.TAVILY_MONTHLY_LIMIT);
+    var days = _cfg().getIntProp('TAVILY_DAYS_PER_MONTH', _cfg().DEFAULTS.TAVILY_DAYS_PER_MONTH || 30);
+    var keyCount = (_cfg().getProp('TAVILY_API_KEY', null) ? 1 : 0) + (_cfg().getProp('TAVILY_API_KEY_2', null) ? 1 : 0);
+    if (keyCount < 1) keyCount = 1;
+    var autoDaily = Math.max(10, Math.floor((monthly * keyCount) / days));
+    return _cfg().getIntProp('TAVILY_DAILY_LIMIT', autoDaily);
   }
 
   function _getLimit(provider) {
@@ -36,7 +55,16 @@ var QuotaManager = (function () {
       return { period: 'day', max: _cfg().getIntProp('GEMINI_RPD_LIMIT', _cfg().DEFAULTS.GEMINI_RPD_LIMIT) };
     }
     if (provider === 'tavily') {
+      var m = _cfg().getIntProp('TAVILY_MONTHLY_LIMIT', _cfg().DEFAULTS.TAVILY_MONTHLY_LIMIT);
+      var keyCount = (_cfg().getProp('TAVILY_API_KEY', null) ? 1 : 0) + (_cfg().getProp('TAVILY_API_KEY_2', null) ? 1 : 0);
+      if (keyCount < 1) keyCount = 1;
+      return { period: 'month', max: m * keyCount };
+    }
+    if (provider === 'tavily_key1' || provider === 'tavily_key2') {
       return { period: 'month', max: _cfg().getIntProp('TAVILY_MONTHLY_LIMIT', _cfg().DEFAULTS.TAVILY_MONTHLY_LIMIT) };
+    }
+    if (provider === 'tavily_daily') {
+      return { period: 'day', max: _getTavilyDailyLimit() };
     }
     if (provider === 'urlfetch') {
       return { period: 'day', max: _cfg().getIntProp('URLFETCH_DAILY_LIMIT', _cfg().DEFAULTS.URLFETCH_DAILY_LIMIT) };
@@ -50,6 +78,9 @@ var QuotaManager = (function () {
   function canConsume(provider, units) {
     var countNeeded = units || 1;
     var state = _readState();
+    if (provider === 'tavily' && !canConsume('tavily_daily', countNeeded)) {
+      return false;
+    }
     var lim = _getLimit(provider);
     var bucket = lim.period === 'month' ? _monthKey() : _todayKey();
     var entry = state[provider];
@@ -78,6 +109,20 @@ var QuotaManager = (function () {
       _log().warn('QuotaManager', 'Quota limit reached for ' + provider, { used: entry.used, limit: lim.max });
       return { ok: false, reason: 'QUOTA_EXHAUSTED', used: entry.used, limit: lim.max };
     }
+    if (provider === 'tavily') {
+      var dLim = _getLimit('tavily_daily');
+      var dBucket = _todayKey();
+      var dEntry = state.tavily_daily;
+      if (!dEntry || dEntry.bucket !== dBucket) {
+        dEntry = { bucket: dBucket, used: 0, disabledUntil: 0 };
+      }
+      if (dEntry.used + countNeeded > dLim.max) {
+        _log().warn('QuotaManager', 'Daily Tavily pacing limit reached', { used: dEntry.used, limit: dLim.max });
+        return { ok: false, reason: 'DAILY_PACING_LIMIT', used: dEntry.used, limit: dLim.max };
+      }
+      dEntry.used += countNeeded;
+      state.tavily_daily = dEntry;
+    }
     entry.used += countNeeded;
     state[provider] = entry;
     _writeState(state);
@@ -98,7 +143,7 @@ var QuotaManager = (function () {
 
   function getUsageSummary() {
     var state = _readState();
-    var providers = ['gemini', 'tavily', 'urlfetch', 'hunter'];
+    var providers = ['gemini', 'tavily', 'tavily_key1', 'tavily_key2', 'tavily_daily', 'urlfetch', 'hunter'];
     var out = {};
     for (var i = 0; i < providers.length; i++) {
       var p = providers[i];

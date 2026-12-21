@@ -28,7 +28,7 @@ var CompanyVerification = (function () {
   }
 
   function verifyCompany(candidate) {
-    var url = candidate.official_website;
+    var url = candidate.official_website || candidate.hint_website;
     if (!url || !_qc().isSafeExternalUrl(url)) {
       var searchRes = _net().tavilySearch('"' + candidate.company_name + '" official website India', 5);
       if (searchRes.ok && searchRes.results.length > 0) {
@@ -55,6 +55,21 @@ var CompanyVerification = (function () {
     if (indiaInSite) indiaSources.push(url);
 
     if (!indiaInSite) {
+      // Zero-Tavily fallback 1: check /about and /contact pages directly
+      var originMatch = String(url).match(/^(https?:\/\/[^\/]+)/i);
+      if (originMatch) {
+        var origin = originMatch[1];
+        var checkPaths = ['/about', '/contact', '/careers'];
+        for (var p = 0; p < checkPaths.length && indiaSources.length === 0; p++) {
+          var sub = _net().safeFetch(origin + checkPaths[p]);
+          if (sub.ok && sub.body && hasIndiaSignal(_qc().sanitizeUntrustedWebText(sub.body, 5000))) {
+            indiaSources.push(origin + checkPaths[p]);
+          }
+        }
+      }
+    }
+
+    if (indiaSources.length === 0) {
       var indSearch = _net().tavilySearch('"' + candidate.company_name + '" India office OR Bengaluru OR Hyderabad OR Pune OR Gurugram OR Noida', 3);
       if (indSearch.ok) {
         for (var i = 0; i < indSearch.results.length; i++) {
@@ -62,6 +77,22 @@ var CompanyVerification = (function () {
           if (hasIndiaSignal(r.content + ' ' + r.title)) {
             indiaSources.push(r.url);
           }
+        }
+      }
+    }
+
+    if (indiaSources.length === 0 && typeof _net().callGeminiWithSearch === 'function') {
+      // Zero-Tavily fallback 2: Gemini Google Search grounding for India office confirmation
+      var gInd = _net().callGeminiWithSearch(
+        'Does "' + candidate.company_name + '" (' + url + ') have an office, engineering center, or active software hiring in India? ' +
+        'Return ONLY JSON: {"confirmed": true|false, "cities": ["..."], "source_urls": ["https://..."]}.'
+      );
+      if (gInd.ok && gInd.data && gInd.data.confirmed === true) {
+        var gSrcs = (Array.isArray(gInd.data.source_urls) && gInd.data.source_urls.length > 0)
+          ? gInd.data.source_urls
+          : (gInd.sources || []).map(function (s) { return s.url; }).slice(0, 2);
+        if (gSrcs.length > 0) {
+          indiaSources = gSrcs;
         }
       }
     }
@@ -77,7 +108,7 @@ var CompanyVerification = (function () {
       homepage_html: page.body,
       india_presence: {
         confirmed: true,
-        locations: [candidate.city || 'India'],
+        locations: [candidate.city || candidate.hint_city || 'India'],
         source_urls: indiaSources
       }
     };

@@ -15,3 +15,18 @@ test('enforces quota limits and redacts secrets in logs', () => {
   assert.equal(redacted.includes('AIzaSy'), false);
   assert.equal(redacted.includes('tvly-secret'), false);
 });
+
+test('enforces daily Tavily budget pacing inside monthly quota', () => {
+  QuotaManager.resetForTests();
+  const summary = QuotaManager.getUsageSummary();
+  const dailyLimit = summary.tavily_daily.limit;
+  assert.equal(dailyLimit >= 10 && dailyLimit <= 35, true);
+
+  for (let i = 0; i < dailyLimit; i++) {
+    assert.equal(QuotaManager.consume('tavily', 1).ok, true);
+  }
+  const blocked = QuotaManager.consume('tavily', 1);
+  assert.equal(blocked.ok, false);
+  assert.equal(blocked.reason, 'DAILY_PACING_LIMIT');
+  assert.equal(QuotaManager.canConsume('tavily', 1), false);
+});

@@ -17,7 +17,7 @@ This project solves that problem by building a **fully automated, cloud-hosted R
 ## 2. What Was Developed & Delivered
 
 ### A. Live Google Spreadsheet Integration & Migration
-- **Connected Spreadsheet**: `India Tech Hiring | Companies, HR Contacts and Jobs` (`1V-QTd0kmORa6i-UGBTS8lKi2muDznZ_cp39K6YafcOI`)
+- **Connected Spreadsheet**: `India Tech Hiring | Companies, HR Contacts and Jobs` (`YOUR_SPREADSHEET_ID_HERE`)
 - **Automated Pre-Migration Backup**: Before touching a single cell, the system created a complete private JSON backup of all 8 worksheets in Google Drive (`Recruitment_Intelligence_Private_Data/backup_2026-12-17T08-02-52-893Z.json`), plus an initial local `.xlsx` export.
 - **Schema Consolidation**: Migrated all **217 existing companies** from the legacy 20-column layout (with spacer columns and multi-row headers) into the clean **14-column (`A–N`) structure**:
   - `Serial number`, `Company name`, `Official company website`, `Official career portal`, `Company LinkedIn profile`, `HR LinkedIn profile 1..7` (dynamically expandable if >7 recruiters are found), `Company recruitment emails`, and `Individual HR professional emails`.
@@ -50,7 +50,7 @@ We built **19 modular JavaScript files** implementing 12 specialized agents coor
 ## 3. Technologies, Languages, APIs & Tools Used
 
 - **Programming Languages**: JavaScript (Google Apps Script V8 runtime + Node.js compatible), Python 3.14 (used for initial offline `.xlsx` spreadsheet inspection & migration analysis), JSON, Markdown.
-- **Cloud Platform**: Google Apps Script (`1dpBM9nCapqnzvvLFG962WPTixwHW9sUH16fEwx52AUxKSHS7SNp93m-W`), Google Sheets API v4, Google Drive (`DriveApp`), Google Apps Script `PropertiesService`, `LockService`, `ScriptApp` time-driven triggers (`Asia/Kolkata`).
+- **Cloud Platform**: Google Apps Script (`YOUR_APPS_SCRIPT_ID_HERE`), Google Sheets API v4, Google Drive (`DriveApp`), Google Apps Script `PropertiesService`, `LockService`, `ScriptApp` time-driven triggers (`Asia/Kolkata`).
 - **External APIs**:
   - **Tavily Search API** (authorized web search, free tier: 1,000 credits/month, capped at 900 in code).
   - **Google Gemini API** (`gemini-flash-lite-latest` endpoint for structured JSON extraction).

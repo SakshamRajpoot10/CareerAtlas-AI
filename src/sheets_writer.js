@@ -187,8 +187,20 @@ var SheetsWriter = (function () {
       throw new Error('Sheet missing "Company name" header in row 1.');
     }
 
-    var values = sheet.getRange(2, 1, lastRow - 1, lastCol).getValues();
-    var richTexts = sheet.getRange(2, 1, lastRow - 1, lastCol).getRichTextValues();
+    // Find last non-empty company row first to avoid loading RichTextValues for blank serial-only rows
+    var compColVals = sheet.getRange(2, compCol + 1, lastRow - 1, 1).getValues();
+    var lastDataOffset = -1;
+    for (var idx = compColVals.length - 1; idx >= 0; idx--) {
+      if (String(compColVals[idx][0] || '').trim()) {
+        lastDataOffset = idx;
+        break;
+      }
+    }
+    if (lastDataOffset < 0) return [];
+
+    var rowCount = lastDataOffset + 1;
+    var values = sheet.getRange(2, 1, rowCount, lastCol).getValues();
+    var richTexts = sheet.getRange(2, 1, rowCount, lastCol).getRichTextValues();
     var records = [];
 
     for (var r = 0; r < values.length; r++) {
@@ -372,18 +384,46 @@ var SheetsWriter = (function () {
     var lastRow = sheet.getLastRow();
     var nextRow = 2;
     var serial = 1;
+    var serialColIdx = hMap['Serial number'] !== undefined ? hMap['Serial number'] : 0;
+    var compColIdx = hMap['Company name'] !== undefined ? hMap['Company name'] : 1;
+
     if (lastRow >= 2) {
-      var compColVals = sheet.getRange(2, hMap['Company name'] + 1, lastRow - 1, 1).getValues();
-      var nonEmptyCount = 0;
+      var readWidth = Math.max(serialColIdx, compColIdx) + 1;
+      var abVals = sheet.getRange(2, 1, lastRow - 1, readWidth).getValues();
       var lastDataRow = 1;
-      for (var idx = 0; idx < compColVals.length; idx++) {
-        if (String(compColVals[idx][0] || '').trim()) {
-          nonEmptyCount++;
-          lastDataRow = idx + 2;
+      var lastSerialNum = 0;
+      var missingSerialUpdates = [];
+      for (var idx = 0; idx < abVals.length; idx++) {
+        var rowNum = idx + 2;
+        var compVal = String(abVals[idx][compColIdx] || '').trim();
+        var existingSerialRaw = abVals[idx][serialColIdx];
+        var existingSerialNum = parseInt(existingSerialRaw, 10);
+
+        if (compVal) {
+          lastDataRow = rowNum;
+          if (!isNaN(existingSerialNum) && existingSerialNum > 0) {
+            lastSerialNum = existingSerialNum;
+          } else {
+            // Backfill missing serial number sequentially from previous number
+            lastSerialNum = lastSerialNum + 1;
+            missingSerialUpdates.push({ row: rowNum, serial: lastSerialNum });
+          }
         }
       }
+      // Write back any missing serial numbers on existing company rows
+      for (var ms = 0; ms < missingSerialUpdates.length; ms++) {
+        sheet.getRange(missingSerialUpdates[ms].row, serialColIdx + 1).setValue(missingSerialUpdates[ms].serial);
+      }
       nextRow = lastDataRow + 1;
-      serial = nonEmptyCount + 1;
+
+      // Preserve existing pre-filled serial number on nextRow if valid, otherwise continue sequentially
+      var nextExistingRaw = nextRow <= lastRow ? sheet.getRange(nextRow, serialColIdx + 1).getValue() : '';
+      var nextExistingNum = parseInt(nextExistingRaw, 10);
+      if (!isNaN(nextExistingNum) && nextExistingNum > lastSerialNum) {
+        serial = nextExistingNum;
+      } else {
+        serial = lastSerialNum + 1;
+      }
     }
     var recruiters = record.recruiters || [];
 
@@ -397,9 +437,10 @@ var SheetsWriter = (function () {
     var evidenceNote = 'Verified: ' + (record.verified_at || new Date().toISOString()) +
       '\nSources: ' + (record.source_urls || []).slice(0, 5).join(', ');
 
-    rowRts[hMap['Serial number']] = makeRichLink(String(serial), null);
-    rowRts[hMap['Company name']] = makeRichLink(record.company_name, null);
-    rowNotes[hMap['Company name']] = evidenceNote;
+    // CRITICAL FIX: Live sheet Column A header may be blank, so fall back to index 0 instead of undefined!
+    rowRts[serialColIdx] = makeRichLink(String(serial), null);
+    rowRts[compColIdx] = makeRichLink(record.company_name, null);
+    rowNotes[compColIdx] = evidenceNote;
 
     if (record.official_website) {
       rowRts[hMap['Official company website']] = makeRichLink(formatWebsiteLabel(record.official_website), record.official_website);
@@ -422,6 +463,7 @@ var SheetsWriter = (function () {
       }
     }
 
+    var dedupedEmailCount = 0;
     var emailCol = hMap['Recruitment emails'];
     if (emailCol !== undefined) {
       var allEmails = [].concat(record.company_recruitment_emails || []);
@@ -431,6 +473,7 @@ var SheetsWriter = (function () {
         }
       }
       var deduped = _dedup().deduplicateEmails(allEmails);
+      dedupedEmailCount = deduped.length;
       rowRts[emailCol] = makeRichLink(deduped.join('\n'), null);
     }
 
@@ -442,16 +485,209 @@ var SheetsWriter = (function () {
     var bg = ((nextRow - 2) % 2 === 0) ? '#ffffff' : '#f8fafc';
     writeRange.setBackground(bg);
     writeRange.setBorder(true, true, true, true, true, true, '#cbd5e1', SpreadsheetApp.BorderStyle.SOLID);
-    var maxLines = Math.max(1, recruiters.length, (record.company_recruitment_emails || []).length);
-    sheet.setRowHeight(nextRow, Math.max(28, maxLines * 20 + 8));
+    // Dynamically size row height based on HR LinkedIn profiles, emails, and wrapped company name length
+    var nameLines = Math.max(1, Math.ceil(String(record.company_name || '').length / 26));
+    var hrLines = Math.max(1, recruiters.length);
+    var emailLines = Math.max(1, dedupedEmailCount || (record.company_recruitment_emails || []).length);
+    var maxLines = Math.max(nameLines, hrLines, emailLines);
+    sheet.setRowHeight(nextRow, Math.max(30, maxLines * 22 + 10));
+    sheet.getRange(nextRow, serialColIdx + 1).setHorizontalAlignment('center').setVerticalAlignment('middle');
 
     var readBackName = String(sheet.getRange(nextRow, hMap['Company name'] + 1).getValue() || '').trim();
     if (readBackName !== _qc().sanitizeSpreadsheetCell(record.company_name)) {
       throw new Error('Read-back verification failed at row ' + nextRow);
     }
 
-    _log().info('SheetsWriter', 'Appended & verified company', { row: nextRow, company: record.company_name });
-    return { ok: true, row: nextRow, company: record.company_name };
+    _log().info('SheetsWriter', 'Appended & verified company', { row: nextRow, serial: serial, company: record.company_name });
+    return { ok: true, row: nextRow, serial: serial, company: record.company_name };
+  }
+
+  /**
+   * Scans Column A & B on the Companies tab and fills any missing serial numbers
+   * sequentially from the previous row's number (never overwrites existing valid numbers).
+   */
+  function fixMissingSerialNumbers() {
+    if (typeof SpreadsheetApp === 'undefined') return { ok: false, reason: 'SpreadsheetApp unavailable' };
+    var ss = SpreadsheetApp.openById(_cfg().SPREADSHEET_ID);
+    var sheet = ss.getSheetByName(_cfg().PRIMARY_SHEET_NAME);
+    if (!sheet) return { ok: false, reason: 'Companies sheet not found' };
+    var lastRow = sheet.getLastRow();
+    if (lastRow < 2) return { ok: true, fixed: 0 };
+
+    var abVals = sheet.getRange(2, 1, lastRow - 1, 2).getValues();
+    var lastSerialNum = 0;
+    var fixed = 0;
+    for (var i = 0; i < abVals.length; i++) {
+      var rowNum = i + 2;
+      var compVal = String(abVals[i][1] || '').trim();
+      var existingNum = parseInt(abVals[i][0], 10);
+      if (!compVal) continue;
+      if (!isNaN(existingNum) && existingNum > lastSerialNum) {
+        lastSerialNum = existingNum;
+      } else {
+        lastSerialNum = lastSerialNum + 1;
+        var cell = sheet.getRange(rowNum, 1);
+        cell.setValue(lastSerialNum).setHorizontalAlignment('center').setVerticalAlignment('middle');
+        fixed++;
+      }
+    }
+    _log().info('SheetsWriter', 'Fixed missing serial numbers in Column A', { fixed: fixed, lastSerial: lastSerialNum });
+    return { ok: true, fixed: fixed, lastSerial: lastSerialNum };
+  }
+
+  /**
+   * Appends newly discovered HR profiles to the "HR profiles" tab (3-row header block).
+   * Row 3 Headers: ["x", "No.", "Company", "LinkedIn profile", "Role or hiring scope", "Evidence", "Profile URL"]
+   */
+  function appendHrProfiles(serial, companyName, recruiters) {
+    if (typeof SpreadsheetApp === 'undefined' || !recruiters || recruiters.length === 0) return { ok: true, added: 0 };
+    var ss = SpreadsheetApp.openById(_cfg().SPREADSHEET_ID);
+    var sheet = ss.getSheetByName('HR profiles');
+    if (!sheet) return { ok: false, reason: 'HR profiles tab not found' };
+
+    var lastRow = sheet.getLastRow();
+    var existingUrls = {};
+    if (lastRow >= 4) {
+      var urlVals = sheet.getRange(4, 7, lastRow - 3, 1).getValues();
+      for (var i = 0; i < urlVals.length; i++) {
+        var u = _dedup().normalizeLinkedInUrl(String(urlVals[i][0] || ''));
+        if (u) existingUrls[u] = true;
+      }
+    }
+
+    var toWrite = [];
+    for (var j = 0; j < recruiters.length; j++) {
+      var r = recruiters[j];
+      var normUrl = _dedup().normalizeLinkedInUrl(r.linkedin_url || '');
+      if (!normUrl || existingUrls[normUrl]) continue;
+      existingUrls[normUrl] = true;
+      toWrite.push([
+        '',
+        String(serial || ''),
+        _qc().sanitizeSpreadsheetCell(companyName),
+        makeRichLink(r.name, normUrl),
+        _qc().sanitizeSpreadsheetCell(r.designation || 'Talent acquisition'),
+        'Profile evidence',
+        normUrl
+      ]);
+    }
+    if (toWrite.length === 0) return { ok: true, added: 0 };
+
+    var startRow = Math.max(4, lastRow + 1);
+    for (var w = 0; w < toWrite.length; w++) {
+      var rowNum = startRow + w;
+      var rowItems = toWrite[w];
+      sheet.getRange(rowNum, 1, 1, 7).setValues([[
+        rowItems[0], rowItems[1], rowItems[2], '', rowItems[4], rowItems[5], rowItems[6]
+      ]]);
+      sheet.getRange(rowNum, 4).setRichTextValue(rowItems[3]);
+    }
+    _log().info('SheetsWriter', 'Appended HR profiles to sub-tab', { company: companyName, added: toWrite.length });
+    return { ok: true, added: toWrite.length };
+  }
+
+  /**
+   * Appends newly discovered recruitment emails to the "Employer emails" tab (3-row header block).
+   * Row 3 Headers: ["x", "No.", "Company", "Email", "Purpose", "When to use it", "Source", "Careers"]
+   */
+  function appendEmployerEmails(serial, companyName, emails, careerPortal) {
+    if (typeof SpreadsheetApp === 'undefined' || !emails || emails.length === 0) return { ok: true, added: 0 };
+    var ss = SpreadsheetApp.openById(_cfg().SPREADSHEET_ID);
+    var sheet = ss.getSheetByName('Employer emails');
+    if (!sheet) return { ok: false, reason: 'Employer emails tab not found' };
+
+    var lastRow = sheet.getLastRow();
+    var existingEmails = {};
+    if (lastRow >= 4) {
+      var emVals = sheet.getRange(4, 4, lastRow - 3, 1).getValues();
+      for (var i = 0; i < emVals.length; i++) {
+        var em = String(emVals[i][0] || '').trim().toLowerCase();
+        if (em) existingEmails[em] = true;
+      }
+    }
+
+    var toAdd = [];
+    for (var j = 0; j < emails.length; j++) {
+      var e = String(emails[j] || '').trim().toLowerCase();
+      if (!e || existingEmails[e]) continue;
+      existingEmails[e] = true;
+      toAdd.push(e);
+    }
+    if (toAdd.length === 0) return { ok: true, added: 0 };
+
+    var startRow = Math.max(4, lastRow + 1);
+    for (var w = 0; w < toAdd.length; w++) {
+      var rowNum = startRow + w;
+      sheet.getRange(rowNum, 1, 1, 8).setValues([[
+        '',
+        String(serial || ''),
+        _qc().sanitizeSpreadsheetCell(companyName),
+        _qc().sanitizeSpreadsheetCell(toAdd[w]),
+        'Enquiries',
+        'Publicly published careers contact on the company website.',
+        'Employer source',
+        ''
+      ]]);
+      if (careerPortal && _qc().isSafeExternalUrl(careerPortal)) {
+        sheet.getRange(rowNum, 8).setRichTextValue(makeRichLink('Open careers', careerPortal));
+      }
+    }
+    _log().info('SheetsWriter', 'Appended employer emails to sub-tab', { company: companyName, added: toAdd.length });
+    return { ok: true, added: toAdd.length };
+  }
+
+  /**
+   * Appends newly discovered entry-level India roles to the "India roles" tab (3-row header block).
+   * Row 3 Headers: ["x", "No.", "Company", "Job listing", "Location", "Experience and application notes", "Evidence", "All openings"]
+   */
+  function appendIndiaRoles(serial, companyName, roles, defaultLocation, careerPortal) {
+    if (typeof SpreadsheetApp === 'undefined' || !roles || roles.length === 0) return { ok: true, added: 0 };
+    var ss = SpreadsheetApp.openById(_cfg().SPREADSHEET_ID);
+    var sheet = ss.getSheetByName('India roles');
+    if (!sheet) return { ok: false, reason: 'India roles tab not found' };
+
+    var lastRow = sheet.getLastRow();
+    var existingKeys = {};
+    if (lastRow >= 4) {
+      var exVals = sheet.getRange(4, 3, lastRow - 3, 2).getValues();
+      for (var i = 0; i < exVals.length; i++) {
+        var k = String(exVals[i][0] || '').trim().toLowerCase() + '|' + String(exVals[i][1] || '').trim().toLowerCase();
+        existingKeys[k] = true;
+      }
+    }
+
+    var toAdd = [];
+    for (var j = 0; j < roles.length; j++) {
+      var role = roles[j];
+      if (!role || !role.title) continue;
+      var key = String(companyName).trim().toLowerCase() + '|' + String(role.title).trim().toLowerCase();
+      if (existingKeys[key]) continue;
+      existingKeys[key] = true;
+      toAdd.push(role);
+    }
+    if (toAdd.length === 0) return { ok: true, added: 0 };
+
+    var startRow = Math.max(4, lastRow + 1);
+    for (var w = 0; w < toAdd.length; w++) {
+      var rowNum = startRow + w;
+      var rl = toAdd[w];
+      sheet.getRange(rowNum, 1, 1, 8).setValues([[
+        '',
+        String(serial || ''),
+        _qc().sanitizeSpreadsheetCell(companyName),
+        '',
+        _qc().sanitizeSpreadsheetCell(rl.location || defaultLocation || 'India'),
+        'Entry-level / fresher / intern listing detected automatically.',
+        'Career portal / ATS',
+        ''
+      ]]);
+      sheet.getRange(rowNum, 4).setRichTextValue(makeRichLink(rl.title, rl.url || careerPortal));
+      if (careerPortal && _qc().isSafeExternalUrl(careerPortal)) {
+        sheet.getRange(rowNum, 8).setRichTextValue(makeRichLink('Careers', careerPortal));
+      }
+    }
+    _log().info('SheetsWriter', 'Appended India roles to sub-tab', { company: companyName, added: toAdd.length });
+    return { ok: true, added: toAdd.length };
   }
 
   return {
@@ -461,7 +697,11 @@ var SheetsWriter = (function () {
     restyleExistingSheet: restyleExistingSheet,
     readExistingCompanies: readExistingCompanies,
     consolidateToSevenColumns: consolidateToSevenColumns,
-    appendVerifiedCompany: appendVerifiedCompany
+    appendVerifiedCompany: appendVerifiedCompany,
+    fixMissingSerialNumbers: fixMissingSerialNumbers,
+    appendHrProfiles: appendHrProfiles,
+    appendEmployerEmails: appendEmployerEmails,
+    appendIndiaRoles: appendIndiaRoles
   };
 })();
 

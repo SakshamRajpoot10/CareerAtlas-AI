@@ -5,7 +5,8 @@ function onOpen() {
   if (typeof SpreadsheetApp === 'undefined') return;
   SpreadsheetApp.getUi()
     .createMenu('Recruitment Intelligence')
-    .addItem('Run Discovery & Research Batch Now', 'triggerDiscoveryBatch')
+    .addItem('Run Discovery Batch Now (Ignore Night Window)', 'triggerDiscoveryBatchNow')
+    .addItem('Fix Missing Serial Numbers (Col A)', 'fixMissingSerialNumbers')
     .addItem('Create Full Drive Backup Now', 'triggerManualBackup')
     .addItem('Install Automated Triggers', 'installTriggers')
     .addItem('Pause Automation', 'pauseAutomation')
@@ -13,8 +14,34 @@ function onOpen() {
     .addToUi();
 }
 
+function isWithinNightWindow() {
+  var enabled = String(Config.getProp('NIGHT_WINDOW_ONLY', Config.DEFAULTS.NIGHT_WINDOW_ONLY)).toLowerCase() === 'true';
+  if (!enabled) return true;
+  // Asia/Kolkata is UTC+05:30 with no DST
+  var istNow = new Date(Date.now() + 330 * 60 * 1000);
+  var hour = istNow.getUTCHours();
+  var startH = Config.getIntProp('WINDOW_START_HOUR', Config.DEFAULTS.WINDOW_START_HOUR);
+  var endH = Config.getIntProp('WINDOW_END_HOUR', Config.DEFAULTS.WINDOW_END_HOUR);
+  if (startH <= endH) {
+    return hour >= startH && hour < endH;
+  }
+  return hour >= startH || hour < endH;
+}
+
 function triggerDiscoveryBatch() {
+  if (!isWithinNightWindow()) {
+    LoggerUtil.info('Scheduler', 'Outside nightly update window (12:00 AM - 6:00 AM IST); skipping');
+    return { ok: true, skipped: true, reason: 'OUTSIDE_NIGHT_WINDOW' };
+  }
   return Orchestrator.runDiscoveryAndResearchCycle();
+}
+
+function triggerDiscoveryBatchNow() {
+  return Orchestrator.runDiscoveryAndResearchCycle();
+}
+
+function fixMissingSerialNumbers() {
+  return SheetsWriter.fixMissingSerialNumbers();
 }
 
 function triggerManualBackup() {

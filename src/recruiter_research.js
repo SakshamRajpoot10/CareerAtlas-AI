@@ -10,6 +10,36 @@ var RecruiterResearch = (function () {
     var query = 'site:linkedin.com/in "' + companyName + '" ("Technical Recruiter" OR "Talent Acquisition" OR "Recruiter" OR "HR" OR "Human Resources") India';
     var searchRes = _net().tavilySearch(query, 8);
     if (!searchRes.ok || searchRes.results.length === 0) {
+      // Zero-Tavily fallback: Gemini with Google Search grounding
+      if (typeof _net().callGeminiWithSearch === 'function') {
+        var gPrompt = [
+          'Find up to 3 public LinkedIn /in/ profiles of HR, Talent Acquisition, or Technical Recruiters CURRENTLY working at "' + companyName + '" in India.',
+          'Exclude former employees. Never invent URLs or names.',
+          'Return ONLY valid JSON: {"recruiters": [{"name": string, "designation": string, "linkedin_url": "https://www.linkedin.com/in/...", "current_employer_status": "confirmed_current", "source_urls": ["https://www.linkedin.com/in/..."]}]}'
+        ].join('\n');
+        var gRes = _net().callGeminiWithSearch(gPrompt);
+        if (gRes.ok && gRes.data && Array.isArray(gRes.data.recruiters)) {
+          var nowG = new Date().toISOString();
+          var gValid = [];
+          for (var gi = 0; gi < gRes.data.recruiters.length; gi++) {
+            var gr = gRes.data.recruiters[gi];
+            if (gr.name && gr.linkedin_url && /linkedin\.com\/in\//i.test(gr.linkedin_url)) {
+              var gUrl = _dedup().normalizeLinkedInUrl(gr.linkedin_url);
+              gValid.push({
+                name: String(gr.name).trim(),
+                designation: String(gr.designation || 'Talent Acquisition').trim(),
+                linkedin_url: gUrl,
+                current_employer_status: 'confirmed_current',
+                professional_email: null,
+                email_publication_source: null,
+                source_urls: (Array.isArray(gr.source_urls) && gr.source_urls.length > 0) ? gr.source_urls : [gUrl],
+                verified_at: nowG
+              });
+            }
+          }
+          return _dedup().deduplicateRecruiters(gValid);
+        }
+      }
       return [];
     }
 

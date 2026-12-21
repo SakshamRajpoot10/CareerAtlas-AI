@@ -72,15 +72,16 @@ var QueueManager = (function () {
 
   function enqueueCandidates(candidates) {
     var q = loadQueue();
+    var seenKeys = q.seenKeys || {};
     var existingNames = {};
     for (var i = 0; i < q.tasks.length; i++) {
-      existingNames[String(q.tasks[i].company_name || '').toLowerCase()] = true;
+      existingNames[String(q.tasks[i].company_name || '').toLowerCase().trim()] = true;
     }
     var added = 0;
     for (var j = 0; j < candidates.length; j++) {
       var c = candidates[j];
       var key = String(c.company_name || '').toLowerCase().trim();
-      if (!key || existingNames[key]) continue;
+      if (!key || existingNames[key] || seenKeys[key]) continue;
       existingNames[key] = true;
       q.tasks.push({
         id: 'task_' + Date.now() + '_' + j,
@@ -99,6 +100,89 @@ var QueueManager = (function () {
     }
     saveQueue(q);
     return added;
+  }
+
+  function recoverStaleTasks(staleMs) {
+    var threshold = staleMs || 15 * 60 * 1000; // 15 minutes
+    var q = loadQueue();
+    var states = _cfg().TASK_STATES;
+    var now = Date.now();
+    var recovered = 0;
+    for (var i = q.tasks.length - 1; i >= 0; i--) {
+      var t = q.tasks[i];
+      if (t.state === states.RESEARCHING) {
+        var updatedMs = t.updated_at ? Date.parse(t.updated_at) : 0;
+        if (!updatedMs || (now - updatedMs) > threshold) {
+          t.attempts = (t.attempts || 0) + 1;
+          t.updated_at = new Date().toISOString();
+          t.last_error = 'Recovered from stale RESEARCHING state';
+          if (t.attempts >= 3) {
+            t.state = states.REJECTED;
+            q.deadLetter.push(t);
+            q.tasks.splice(i, 1);
+          } else {
+            t.state = states.RETRY_PENDING;
+          }
+          recovered++;
+        }
+      }
+    }
+    if (recovered > 0) {
+      saveQueue(q);
+      _log().warn('QueueManager', 'Recovered stale RESEARCHING tasks', { count: recovered });
+    }
+    return recovered;
+  }
+
+  function compactQueue(maxSeen) {
+    var cap = maxSeen || 2000;
+    var q = loadQueue();
+    var states = _cfg().TASK_STATES;
+    q.seenKeys = q.seenKeys || {};
+    var kept = [];
+    var removed = 0;
+    for (var i = 0; i < q.tasks.length; i++) {
+      var t = q.tasks[i];
+      if (t.state === states.WRITTEN || t.state === states.REJECTED) {
+        var key = String(t.company_name || '').toLowerCase().trim();
+        if (key) q.seenKeys[key] = t.updated_at || new Date().toISOString();
+        removed++;
+      } else {
+        kept.push(t);
+      }
+    }
+    // Trim seenKeys if over cap
+    var keys = Object.keys(q.seenKeys);
+    if (keys.length > cap) {
+      keys.sort(function (a, b) {
+        return String(q.seenKeys[a]).localeCompare(String(q.seenKeys[b]));
+      });
+      var toDrop = keys.length - cap;
+      for (var k = 0; k < toDrop; k++) {
+        delete q.seenKeys[keys[k]];
+      }
+    }
+    // Cap deadLetter to 200 entries
+    if (Array.isArray(q.deadLetter) && q.deadLetter.length > 200) {
+      q.deadLetter = q.deadLetter.slice(q.deadLetter.length - 200);
+    }
+    if (removed > 0) {
+      q.tasks = kept;
+      saveQueue(q);
+      _log().info('QueueManager', 'Compacted finished queue tasks', { removed: removed, remaining: kept.length });
+    }
+    return removed;
+  }
+
+  function isSeen(companyName) {
+    var key = String(companyName || '').toLowerCase().trim();
+    if (!key) return false;
+    var q = loadQueue();
+    if (q.seenKeys && q.seenKeys[key]) return true;
+    for (var i = 0; i < q.tasks.length; i++) {
+      if (String(q.tasks[i].company_name || '').toLowerCase().trim() === key) return true;
+    }
+    return false;
   }
 
   function getNextBatch(batchSize) {
@@ -145,6 +229,9 @@ var QueueManager = (function () {
     loadQueue: loadQueue,
     saveQueue: saveQueue,
     enqueueCandidates: enqueueCandidates,
+    recoverStaleTasks: recoverStaleTasks,
+    compactQueue: compactQueue,
+    isSeen: isSeen,
     getNextBatch: getNextBatch,
     updateTaskState: updateTaskState,
     EVIDENCE_FILENAME: EVIDENCE_FILENAME
